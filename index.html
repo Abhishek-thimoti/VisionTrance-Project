@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>VisionTrace Control Room Center</title>
+    <style>
+        body { font-family: 'Segoe UI', sans-serif; background-color: #0b0c10; color: #c5c6c7; margin: 0; padding: 20px; }
+        .container { max-width: 1400px; margin: 0 auto; }
+        header { border-bottom: 2px solid #1f2833; padding-bottom: 15px; margin-bottom: 25px; display: flex; justify-content: space-between; align-items: center; }
+        h1 { color: #66fcf1; margin: 0; font-size: 1.6rem; letter-spacing: 0.5px; }
+        .grid { display: grid; grid-template-columns: 1.4fr 1fr; gap: 25px; }
+        .panel { background: #1f2833; padding: 25px; border-radius: 8px; border: 1px solid #45a29e; display: flex; flex-direction: column; justify-content: space-between; }
+        h3 { margin-top: 0; color: #66fcf1; border-left: 4px solid #45a29e; padding-left: 10px; margin-bottom: 15px; }
+        input[type="file"], button { width: 100%; padding: 12px; margin-bottom: 15px; border-radius: 4px; font-weight: bold; font-size: 1rem; box-sizing: border-box; }
+        input[type="file"] { background: #0b0c10; color: #fff; border: 1px solid #45a29e; cursor: pointer; }
+        button.start { background: #45a29e; color: #0b0c10; border: none; cursor: pointer; }
+        button.start:hover { background: #66fcf1; }
+        button.stop { background: #ff4c4c; color: #fff; border: none; cursor: pointer; }
+        button.clear { background: #ff4c4c; color: #fff; padding: 8px; margin-bottom: 10px; font-size: 0.85rem; border: none; cursor: pointer; width: auto; }
+        .counter { font-size: 4rem; font-weight: bold; color: #66fcf1; text-align: center; margin: 10px 0; font-family: monospace; }
+        .status-badge { background: #0b0c10; padding: 12px; border-radius: 6px; text-align: center; border: 1px solid #2f3b4c; margin-top: 10px; }
+        ul { list-style: none; padding: 0; margin: 0; max-height: 200px; overflow-y: auto; }
+        li { background: #0b0c10; border-left: 4px solid #ff4c4c; padding: 10px; margin-bottom: 10px; border-radius: 4px; display: flex; justify-content: space-between; font-size: 0.85rem; align-items: center; }
+        .video-box { background: #000; width: 100%; height: 420px; border-radius: 6px; display: flex; align-items: center; justify-content: center; overflow: hidden; border: 1px solid #45a29e; margin-top: 15px; }
+        #liveStreamViewport { max-width: 100%; max-height: 100%; object-fit: contain; display: none; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>VisionTrace // Automated Multi-Stream Core</h1>
+            <div>System Engine: <span id="engineStatus" style="color:#ff4c4c; font-weight:bold;">OFFLINE</span></div>
+        </header>
+
+        <div class="grid">
+            <div class="panel">
+                <h3>Live Surveillance Monitor Feed</h3>
+                <input type="file" id="videoFileInput" accept="video/mp4">
+                <button class="start" onclick="triggerPipeline()">Initiate Feed Analytics</button>
+                <button class="stop" onclick="killPipeline()">Terminate Active Feed</button>
+                
+                <div class="video-box">
+                    <img id="liveStreamViewport" src="">
+                    <span id="placeholderText" style="color:#45a29e; font-size: 0.9rem;">Surveillance core feed offline. Waiting for input pipeline trigger...</span>
+                </div>
+            </div>
+
+            <div class="panel">
+                <div>
+                    <h3>Live Target Density</h3>
+                    <div class="counter" id="liveCounter">00</div>
+                    <p style="text-align:center; font-size:0.75rem; color:#45a29e; text-transform:uppercase; margin-bottom:20px;">Tracked Objects in Sector Matrix</p>
+
+                    <div class="status-badge">
+                        <div style="font-size:0.75rem; text-transform:uppercase; color:#8f9aa6;">Active Video Source Node</div>
+                        <div id="activeVideoNode" style="font-size:1rem; font-weight:bold; color:#fff; margin-top:3px; font-family:monospace;">None</div>
+                    </div>
+                </div>
+
+                <div style="margin-top: 25px;">
+                    <h3>Incident Feed Log (MongoDB Sync)</h3>
+                    <button class="clear" onclick="clearIncidentLog()">Clear History Logs</button>
+                    <ul id="alertFeed">
+                        <li style="border-left-color:#45a29e; color:#8f9aa6;">Awaiting system stream injection loop...</li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const API = "http://127.0.0.1:8000";
+
+        async function triggerPipeline() {
+            const fileInput = document.getElementById('videoFileInput');
+            if (!fileInput.files[0]) { alert("Please select a video file first."); return; }
+            
+            const filename = fileInput.files[0].name; 
+            await fetch(`${API}/start-pipeline/${encodeURIComponent(filename)}`, { method: "POST" });
+            
+            const view = document.getElementById('liveStreamViewport');
+            const placeholder = document.getElementById('placeholderText');
+            view.src = `${API}/video-feed?t=${new Date().getTime()}`;
+            view.style.display = "block";
+            placeholder.style.display = "none";
+        }
+
+        async function killPipeline() {
+            await fetch(`${API}/stop-pipeline`, { method: "POST" });
+            resetViewport();
+        }
+
+        function resetViewport() {
+            const view = document.getElementById('liveStreamViewport');
+            const placeholder = document.getElementById('placeholderText');
+            view.src = "";
+            view.style.display = "none";
+            placeholder.style.display = "block";
+        }
+
+        async function clearIncidentLog() {
+            if (confirm("Permanently drop all logged traffic warnings stored inside MongoDB?")) {
+                try {
+                    const response = await fetch(`${API}/clear-alerts`, { method: "POST" });
+                    if (response.ok) updateTelemetryFeed();
+                } catch (err) {
+                    console.error("Wipe loop failure:", err);
+                }
+            }
+        }
+
+        async function updateTelemetryFeed() {
+            try {
+                const response = await fetch(`${API}/telemetry`);
+                if (!response.ok) return;
+                const data = await response.json();
+
+                document.getElementById('liveCounter').innerText = String(data.metrics.active_count).padStart(2, '0');
+                document.getElementById('engineStatus').innerText = data.metrics.pipeline_status;
+                document.getElementById('engineStatus').style.color = data.metrics.pipeline_status === "PROCESSING" ? "#66fcf1" : "#ff4c4c";
+                document.getElementById('activeVideoNode').innerText = data.metrics.current_video;
+
+                if (data.metrics.pipeline_status === "COMPLETED" || data.metrics.pipeline_status === "OFFLINE") {
+                    resetViewport();
+                }
+
+                const feed = document.getElementById('alertFeed');
+                feed.innerHTML = "";
+                
+                if (!data.warnings || data.warnings.length === 0) {
+                    feed.innerHTML = `<li style="border-left-color:#45a29e; color:#8f9aa6;">No active systemic threats flagged on grid lines.</li>`;
+                    return;
+                }
+
+                data.warnings.forEach(warn => {
+                    const time = warn.timestamp.split('T')[1].substring(0,8);
+                    const li = document.createElement('li');
+                    li.innerHTML = `
+                        <div><strong>${warn.type}</strong><br><span style="color:#45a29e; font-size:0.75rem;">Location: ${warn.vector}</span></div>
+                        <div style="color:#ff4c4c; font-family:monospace; font-weight:bold;">[${time}]</div>
+                    `;
+                    feed.appendChild(li);
+                });
+            } catch (err) {
+                console.error("Telemetry query link dropped:", err);
+            }
+        }
+
+        setInterval(updateTelemetryFeed, 1000);
+    </script>
+</body>
+</html>

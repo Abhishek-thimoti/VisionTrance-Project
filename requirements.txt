@@ -1,0 +1,8 @@
+fastapi
+uvicorn
+motor
+ultralytics
+opencv-python
+pillow
+python-multipart
+numpy
